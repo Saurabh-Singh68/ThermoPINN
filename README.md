@@ -50,15 +50,15 @@ The laptop config is intentionally small. The initial generator uses repeated tr
 - Cell-centered finite-volume reference solver with Crank–Nicolson stepping and convective Robin faces.
 - Deterministic synthetic fields, sensor coordinates, noisy observations, trajectory split labels, and source/material metadata.
 - Tanh coordinate MLP, AD heat residual, observation, PDE, initial, and Robin-boundary losses.
-- Adam optimization, optional L-BFGS refinement, and residual-weighted collocation selection.
-- Evaluation metrics, CPU/CUDA selection, API and dashboard research-prototype entry points.
-- Smoke tests for solver equilibrium/heating, dataset shape/splits, and model autodiff.
+- Adam optimization, optional L-BFGS refinement, residual-weighted collocation, and bounded EMA loss-magnitude weighting (not gradient-norm balancing).
+- Single-parameter positive estimation hooks for conductivity or source strength, evaluation metrics, CPU/CUDA selection, API, and interactive dashboard.
+- Tests for an insulated uniform-source analytic energy balance, dataset splits, model autodiff, adaptive loss weights, inverse-parameter plumbing, and tiny CPU training.
 
-Adaptive sampling and optimizer variants exist as components, but comprehensive controlled comparisons, multi-seed reports, inverse parameter estimation, condition-aware generalization, solver grid-refinement study, and a fully exercised API/dashboard are not complete. No experimental performance claims are made.
+Parameter estimation is a configurable single-parameter optimization hook; recovery accuracy has not been established. Comprehensive controlled comparisons, multi-seed reports, condition-aware generalization, spatial grid-refinement, and end-to-end API/dashboard deployment still need study. The parameter assumptions and benchmark ranges are listed in configs/parameter_registry.yaml. No experimental performance claims are made.
 
 ## Reproducibility and limitations
 
-Datasets and checkpoints are ignored by Git. Each run writes its config-derived metadata, loss history, device, seed, and wall time. Data splits are at whole-trajectory level, but repeated same-condition trajectories are not a substitute for held-out operating-condition evaluation. FDM output is discretized reference data, not exact truth. The dashboard/API must only be used for research demonstration.
+Datasets and checkpoints are ignored by Git. Each run writes loss components, effective adaptive weights when enabled, optional parameter estimates, device, seed, wall time, and peak CUDA allocation when available. Data splits are at whole-trajectory level, but repeated same-condition trajectories are not a substitute for held-out operating-condition evaluation. FDM output is discretized reference data, not exact truth. Run the dashboard with streamlit run dashboard/app.py. For the API set THERMOPINN_CHECKPOINT to a trained checkpoint (default results/demo/model.pt) and run uvicorn api.main:app --reload. The dashboard/API must only be used for research demonstration.
 
 ## References
 
@@ -66,3 +66,5 @@ Datasets and checkpoints are ignored by Git. Each run writes its config-derived 
 - Wang, Teng & Perdikaris (2021), https://doi.org/10.1137/20M1318043
 - Wu et al. (2023), https://doi.org/10.1016/j.cma.2022.115671
 - Rathore et al. (2024), https://proceedings.mlr.press/v235/rathore24a.html
+
+

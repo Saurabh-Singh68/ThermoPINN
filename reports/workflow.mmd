@@ -1,0 +1,10 @@
+flowchart LR
+    A[configs/laptop.yaml or colab.yaml] --> B[thermopinn generate]
+    B --> C[data/generated trajectory NPZ]
+    C --> D[thermopinn train]
+    D --> E[checkpoint and loss metadata]
+    C --> F[thermopinn evaluate]
+    E --> F
+    E --> G[FastAPI /predict]
+    E --> H[Streamlit comparison dashboard]
+    F --> I[metrics JSON and report figures]

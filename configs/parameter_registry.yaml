@@ -1,0 +1,21 @@
+benchmark_id: synthetic_rectangular_plate_v1
+data_status: synthetic only; not experimental battery data
+geometry:
+  lx_m: {value: 0.04, units: m, justification: small computational domain for a grid demo, exploration_range: [0.01, 0.10]}
+  ly_m: {value: 0.04, units: m, justification: small computational domain for a grid demo, exploration_range: [0.01, 0.10]}
+material:
+  rho_kg_m3: {value: 1800.0, units: kg m^-3, source: none; explicitly assumed, justification: synthetic placeholder, exploration_range: [500, 5000]}
+  cp_j_kg_k: {value: 900.0, units: J kg^-1 K^-1, source: none; explicitly assumed, justification: synthetic placeholder, exploration_range: [300, 2500]}
+  k_w_m_k: {value: 1.5, units: W m^-1 K^-1, source: none; explicitly assumed, justification: synthetic placeholder, exploration_range: [0.1, 50]}
+boundary:
+  h_w_m2_k: {value: 8.0, units: W m^-2 K^-1, source: none; explicitly assumed, justification: stable low-strength convective cooling case, exploration_range: [0, 300]}
+  ambient_k: {value: 298.15, units: K, source: chosen reference temperature, justification: temperature origin for synthetic benchmark, exploration_range: [273.15, 323.15]}
+initial:
+  initial_k: {value: 298.15, units: K, source: chosen initial condition, justification: uniform equilibrium with ambient before heating, exploration_range: [273.15, 323.15]}
+source:
+  source_w_m3: {value: 20000.0, units: W m^-3, source: none; explicitly assumed, justification: sets a visible but modest temperature rise in this numerical example, exploration_range: [0, 1000000]}
+numerical:
+  discretization: cell-centered finite volume in space and Crank-Nicolson in time
+  dx_dy: geometry divided by configured cell counts
+  dt_s: configurable; reduce to demonstrate temporal convergence
+  note: exploration ranges are software benchmark bounds, not certified or literature-derived battery-property ranges

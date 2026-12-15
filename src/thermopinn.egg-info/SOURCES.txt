@@ -16,6 +16,7 @@ src/thermopinn/data/generate.py
 src/thermopinn/evaluation/__init__.py
 src/thermopinn/evaluation/metrics.py
 src/thermopinn/losses/__init__.py
+src/thermopinn/losses/adaptive.py
 src/thermopinn/models/__init__.py
 src/thermopinn/models/mlp.py
 src/thermopinn/optimization/__init__.py
@@ -27,6 +28,7 @@ src/thermopinn/sampling/adaptive.py
 src/thermopinn/utils/__init__.py
 src/thermopinn/utils/runtime.py
 tests/test_data.py
+tests/test_losses.py
 tests/test_model.py
 tests/test_solver.py
 tests/test_training.py

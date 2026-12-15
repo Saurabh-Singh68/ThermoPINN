@@ -31,3 +31,4 @@ training:
   learning_rate: 0.001
   lbfgs_steps: 0
   loss_weights: {data: 1.0, pde: 1.0}
+  adaptive_loss_weighting: false

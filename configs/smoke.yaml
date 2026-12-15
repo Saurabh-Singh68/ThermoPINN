@@ -29,5 +29,9 @@ training:
   data_batch: 8
   collocation_batch: 4
   learning_rate: 0.001
-  lbfgs_steps: 0
+  lbfgs_steps: 2
   loss_weights: {data: 1.0, pde: 1.0, boundary: 1.0, initial: 1.0}
+  adaptive_loss_weighting: true
+
+inverse:
+  parameter: source_w_m3
