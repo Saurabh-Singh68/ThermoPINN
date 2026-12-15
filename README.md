@@ -20,9 +20,9 @@ For CPU-only PyTorch, install the pinned current stable wheel from the official 
     pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
     pip install -e ".[app,dev]"
 
-For the NVIDIA RTX laptop, use the current Windows CUDA 13.2 wheel (requires a sufficiently recent NVIDIA driver), then install the project:
+For the RTX 3050 laptop with the currently installed driver (reported CUDA 13.0), use the official PyTorch 2.11 CUDA 12.8 wheel; the newer CUDA 13.2 wheel is not selected because the installed driver reports CUDA 13.0. Re-check the official selector if you update the driver or Python:
 
-    pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cu132
+    pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
     pip install -e ".[app,dev]"
 
 These pinned commands match the official PyTorch selector as of this documentation update. If your driver does not support that wheel, choose the matching Windows/Pip/CUDA command from [PyTorch's official install selector](https://pytorch.org/get-started/locally/). Check device availability:
@@ -60,13 +60,27 @@ The laptop and Colab configs condition the coordinate network on a dimensionless
 - Source-multiplier conditioning, held-out source-strength trajectories, validation-field metrics, a multi-seed experiment runner, and report-figure generation.
 - Automated tests for solver analytics, grid/time refinement, dataset splits, model autodiff, adaptive weights, inverse hooks, and conditioned training.
 
-The inverse hook estimates one parameter at a time. Source recovery was demonstrated only in a noiseless synthetic long-transient case; conductivity recovery remains poor. Source-conditioned holdout tests only uniform heat-source strength in this idealized PDE. The full sensor/noise/efficiency factorial remains to be run before generalizing the three-seed method comparison. Parameter assumptions and software exploration ranges are listed in `configs/parameter_registry.yaml`; they are not battery-property claims. No battery-performance claims are made. Run `python experiments/solver_refinement.py` for analytical grid/time checks, `python experiments/run_matrix.py --config configs/laptop.yaml --limit 2` for a software smoke check, and `python experiments/plot_results.py --matrix results/experiment_matrix` after a matrix run. A limited run is not research evidence.
+The inverse hook estimates one parameter at a time. Source recovery was demonstrated only in a noiseless synthetic long-transient case; conductivity recovery remains poor. Source-conditioned holdout tests only uniform heat-source strength in this idealized PDE. The complete 560-run sensor/noise matrix is reported in reports/sensor_noise_study/. The separate CPU/GPU efficiency study is documented in reports/efficiency_study/. Parameter assumptions and software exploration ranges are listed in `configs/parameter_registry.yaml`; they are not battery-property claims. No battery-performance claims are made. Run `python experiments/solver_refinement.py` for analytical grid/time checks, `python experiments/run_matrix.py --config configs/laptop.yaml --limit 2` for a software smoke check, and `python experiments/plot_results.py --matrix results/experiment_matrix` after a matrix run. A limited run is not research evidence.
 
-Initial three-seed CPU study slices and plots are included in `reports/optimization_study/` and `reports/inverse_study/`. They show that reconstruction and conductivity estimation remain difficult in this prototype; source strength was recoverable in the longer noiseless synthetic transient. The broader sensor-count, noise, and efficiency factorial has not been completed.
+Initial controlled optimization and inverse studies are included in `reports/optimization_study/` and `reports/inverse_study/`. The complete 560-run sensor/noise matrix and 96-run CPU/RTX 3050 efficiency study are reported in `reports/sensor_noise_study/` and `reports/efficiency_study/`. Short-transient reconstruction errors remain large; the laptop GPU was slower than CPU for this small workload, and conductivity estimation remains poor. These are synthetic results, not evidence of battery performance.
 
 ## Reproducibility and limitations
 
 Datasets and checkpoints are ignored by Git. Each run writes loss components, validation metrics, effective adaptive weights when enabled, optional parameter estimates, device, seed, wall time, and peak CUDA allocation when available. Data splits are at whole-trajectory level. FDM output is discretized reference data, not exact truth. Run the dashboard with `streamlit run dashboard/app.py`. For the API set `THERMOPINN_CHECKPOINT` to a trained checkpoint (default `results/demo/model.pt`) and run `uvicorn api.main:app --reload`; for conditioned checkpoints, include `source_multiplier` in prediction requests. Docker serves the API and expects a checkpoint mounted at the configured path, for example `docker run -p 8000:8000 -e THERMOPINN_CHECKPOINT=/app/results/demo/model.pt -v "${PWD}/results/demo:/app/results/demo:ro" thermopinn`. The dashboard/API must only be used for research demonstration.
+
+## Full research suite and demonstration
+
+The complete study command runs the unit tests, solver refinement, configured sensor/noise/method matrix, CPU and available CUDA efficiency sweep, and report plots:
+
+    .\scripts\run_full_study.ps1
+
+The configured sensor/noise matrix contains 560 training runs. It is compute-intensive on CPU. Raw generated datasets and checkpoints stay under the Git-ignored results/ directory; summary CSVs, manifests, and plots are copied into reports/.
+
+Run the guided five-minute demo with:
+
+    .\scripts\demo.ps1 -Config configs/laptop.yaml
+
+The presentation timeline and expected artifacts are in reports/demo_script.md. Architecture choices, the eight-week delivery plan, hardware assumptions, and risks are in reports/project_plan.md. Interview questions and model answers are in reports/interview_questions.md; the concise CV wording is in reports/cv_project.md.
 
 ## References
 
@@ -75,6 +89,10 @@ Datasets and checkpoints are ignored by Git. Each run writes loss components, va
 - Wu et al. (2023), https://doi.org/10.1016/j.cma.2022.115671
 - Rathore et al. (2024), https://proceedings.mlr.press/v235/rathore24a.html
 - Krishnapriyan et al. (2021), https://papers.nips.cc/paper_files/paper/2021/hash/df438e5206f31600e6ae4af72f2725f1-Abstract.html
+
+
+
+
 
 
 

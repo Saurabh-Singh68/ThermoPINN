@@ -1,0 +1,44 @@
+{
+  "seeds": [
+    7,
+    21,
+    42
+  ],
+  "epochs": 100,
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "architectures": [
+    {
+      "width": 16,
+      "depth": 2
+    },
+    {
+      "width": 32,
+      "depth": 2
+    },
+    {
+      "width": 32,
+      "depth": 3
+    },
+    {
+      "width": 48,
+      "depth": 3
+    }
+  ],
+  "collocation_batches": [
+    64,
+    128,
+    256,
+    512
+  ],
+  "cuda_available": true,
+  "measurement_scope": "end-to-end synthetic training and test inference",
+  "gpu_utilization": "not instrumented",
+  "cpu_memory_peak": "not measured",
+  "resume": true,
+  "completed_runs": 96,
+  "failed_runs": [],
+  "warning": "CPU/GPU results are hardware-specific and compare fixed epochs, not equal wall-clock budgets."
+}

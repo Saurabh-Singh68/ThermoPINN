@@ -1,7 +1,12 @@
 """Create report figures from run_matrix.py outputs without altering the data."""
 import argparse
+import os
 from pathlib import Path
 
+os.environ.setdefault("MPLCONFIGDIR", str(Path(__file__).resolve().parents[1] / ".mplconfig"))
+Path(os.environ["MPLCONFIGDIR"]).mkdir(parents=True, exist_ok=True)
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -135,3 +140,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

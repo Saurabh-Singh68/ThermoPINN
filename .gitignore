@@ -16,3 +16,4 @@ reports/figures/
 *.pt
 *.npz
 *.parquet
+.mplconfig/
