@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+data/raw/*
+data/processed/*
+data/generated/*
+!data/**/.gitkeep
+results/**
+!results/**/.gitkeep
+*.pt
+*.npz
+*.parquet

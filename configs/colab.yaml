@@ -1,0 +1,33 @@
+seed: 7
+device: auto
+physics:
+  lx_m: 0.04
+  ly_m: 0.04
+  nx: 25
+  ny: 25
+  duration_s: 20.0
+  dt_s: 0.25
+  rho_kg_m3: 1800.0
+  cp_j_kg_k: 900.0
+  k_w_m_k: 1.5
+  h_w_m2_k: 8.0
+  ambient_k: 298.15
+  initial_k: 298.15
+  source_w_m3: 20000.0
+data:
+  sensor_count: 12
+  observation_times: 9
+  noise_std_k: 0.0
+  train_conditions: 5
+  validation_conditions: 1
+  test_conditions: 2
+model:
+  width: 48
+  depth: 3
+training:
+  epochs: 500
+  data_batch: 512
+  collocation_batch: 512
+  learning_rate: 0.001
+  lbfgs_steps: 0
+  loss_weights: {data: 1.0, pde: 1.0}

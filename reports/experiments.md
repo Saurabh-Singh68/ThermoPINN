@@ -1,0 +1,2 @@
+# Experiment preregistration
+For every study record hypothesis and falsifier, data hash and split IDs, sensor layout/noise, config, model size, compute budget, seeds, metrics, solver resolution, and exclusion rules before running. Report all seeds and failures. Primary metrics: relative L2, RMSE K, max absolute K, hotspot error K, parameter relative error, elapsed time, peak memory, and inference latency.

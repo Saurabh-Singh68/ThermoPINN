@@ -1,0 +1,74 @@
+"""ThermoPINN command-line entry point."""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from thermopinn.config import load_config
+from thermopinn.data import generate_dataset
+from thermopinn.evaluation import regression_metrics
+from thermopinn.training import load_model, train
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="thermopinn")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    g = sub.add_parser("generate")
+    g.add_argument("--config", required=True)
+    g.add_argument("--output", required=True)
+    t = sub.add_parser("train")
+    t.add_argument("--config", required=True)
+    t.add_argument("--data", required=True)
+    t.add_argument("--output", required=True)
+    t.add_argument("--data-only", action="store_true")
+    e = sub.add_parser("evaluate")
+    e.add_argument("--data", required=True)
+    e.add_argument("--checkpoint", required=True)
+    e.add_argument("--output")
+    args = ap.parse_args()
+
+    if args.cmd == "generate":
+        print("Wrote synthetic data:", generate_dataset(load_config(args.config), args.output))
+        return
+    if args.cmd == "train":
+        train(load_config(args.config), args.data, args.output,
+              physics_informed=not args.data_only)
+        print("Saved run:", args.output)
+        return
+
+    model, ck = load_model(args.checkpoint, device="cpu")
+    p = ck["config"]["physics"]
+    with np.load(args.data, allow_pickle=False) as z:
+        test_ids = np.where(z["condition_split"].astype(str) == "test")[0]
+        if not len(test_ids):
+            raise ValueError("dataset has no test trajectories")
+        tt, yy, xx = np.meshgrid(z["time_s"], z["y_m"], z["x_m"], indexing="ij")
+        coords = np.column_stack((xx.ravel(), yy.ravel(), tt.ravel()))
+        lo = np.array([0., 0., 0.])
+        hi = np.array([p["lx_m"], p["ly_m"], p["duration_s"]])
+        predictions = []
+        with torch.no_grad():
+            for start in range(0, len(coords), 2048):
+                c = torch.tensor(coords[start:start+2048], dtype=torch.float32)
+                norm = 2 * (c - torch.tensor(lo, dtype=torch.float32)) / (
+                    torch.tensor(hi, dtype=torch.float32) - torch.tensor(lo, dtype=torch.float32)) - 1
+                yhat = float(ck["ambient_k"]) + float(ck["output_scale"]) * model(norm)
+                predictions.extend(yhat.numpy().ravel())
+        pred = np.asarray(predictions).reshape(len(z["time_s"]), len(z["y_m"]), len(z["x_m"]))
+        records = []
+        for idx in test_ids:
+            row = {"trajectory": int(idx), **regression_metrics(pred, z["temperature_k"][idx])}
+            records.append(row)
+    report = {"checkpoint": str(args.checkpoint), "split": "test", "n_trajectories": len(records),
+              "metrics": records}
+    out = json.dumps(report, indent=2)
+    if args.output:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(out, encoding="utf-8")
+    print(out)
+
+
+if __name__ == "__main__":
+    main()
