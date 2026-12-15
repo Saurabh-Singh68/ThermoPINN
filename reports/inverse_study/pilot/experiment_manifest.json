@@ -1,0 +1,112 @@
+{
+  "seeds": [
+    7,
+    21,
+    42
+  ],
+  "methods": [
+    "inverse_source",
+    "inverse_k"
+  ],
+  "sensor_counts": [
+    8
+  ],
+  "noise_std_k": [
+    0.0
+  ],
+  "base_config": {
+    "seed": 7,
+    "device": "auto",
+    "physics": {
+      "lx_m": 0.04,
+      "ly_m": 0.04,
+      "nx": 15,
+      "ny": 15,
+      "duration_s": 10.0,
+      "dt_s": 0.25,
+      "rho_kg_m3": 1800.0,
+      "cp_j_kg_k": 900.0,
+      "k_w_m_k": 1.5,
+      "h_w_m2_k": 8.0,
+      "ambient_k": 298.15,
+      "initial_k": 298.15,
+      "source_w_m3": 20000.0
+    },
+    "data": {
+      "sensor_count": 8,
+      "observation_times": 6,
+      "noise_std_k": 0.0,
+      "train_conditions": 3,
+      "validation_conditions": 1,
+      "test_conditions": 1,
+      "source_multipliers": [
+        0.8,
+        1.0,
+        1.2,
+        0.9,
+        1.35
+      ]
+    },
+    "model": {
+      "width": 32,
+      "depth": 2,
+      "conditioning": "source_multiplier"
+    },
+    "training": {
+      "epochs": 500,
+      "data_batch": 256,
+      "collocation_batch": 256,
+      "learning_rate": 0.001,
+      "lbfgs_steps": 0,
+      "validation_interval": 10,
+      "loss_weights": {
+        "data": 1.0,
+        "pde": 1.0
+      },
+      "adaptive_loss_weighting": false
+    }
+  },
+  "plan": {
+    "seeds": [
+      7,
+      21,
+      42,
+      84,
+      123
+    ],
+    "sensor_counts": [
+      4,
+      8,
+      12,
+      20
+    ],
+    "noise_std_k": [
+      0.0,
+      0.1,
+      0.5,
+      1.0
+    ],
+    "methods": [
+      "data_only",
+      "pinn_adam",
+      "pinn_adam_lbfgs",
+      "residual_adaptive",
+      "adaptive_loss",
+      "inverse_source",
+      "inverse_k"
+    ],
+    "lbfgs_steps": 50,
+    "inverse_initial_fraction": 0.7,
+    "metrics": [
+      "relative_l2",
+      "rmse_k",
+      "max_abs_k",
+      "hotspot_abs_k",
+      "train_seconds",
+      "peak_memory_mb"
+    ]
+  },
+  "completed_runs": 6,
+  "failed_runs": [],
+  "warning": "Results from smoke or reduced run limits are software checks, not evidence of method superiority."
+}

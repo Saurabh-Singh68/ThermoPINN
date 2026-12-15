@@ -1,0 +1,40 @@
+seed: 7
+device: cpu
+physics:
+  lx_m: 0.04
+  ly_m: 0.04
+  nx: 5
+  ny: 5
+  duration_s: 1.0
+  dt_s: 0.5
+  rho_kg_m3: 1800.0
+  cp_j_kg_k: 900.0
+  k_w_m_k: 1.5
+  h_w_m2_k: 8.0
+  ambient_k: 298.15
+  initial_k: 298.15
+  source_w_m3: 100.0
+data:
+  sensor_count: 3
+  observation_times: 2
+  noise_std_k: 0.0
+  train_conditions: 2
+  validation_conditions: 1
+  test_conditions: 1
+  source_multipliers: [0.8, 1.2, 0.9, 1.4]
+model:
+  width: 8
+  depth: 1
+  conditioning: source_multiplier
+training:
+  epochs: 2
+  data_batch: 8
+  collocation_batch: 4
+  learning_rate: 0.001
+  lbfgs_steps: 1
+  adaptive_sampling: true
+  adaptive_loss_weighting: true
+  validation_interval: 1
+  loss_weights: {data: 1.0, pde: 1.0, boundary: 1.0, initial: 1.0}
+inverse:
+  parameter: source_w_m3

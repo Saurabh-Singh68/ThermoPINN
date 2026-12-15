@@ -1,6 +1,7 @@
 .tmpbuild/
 .venv/
 __pycache__/
+*.egg-info/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
@@ -11,6 +12,7 @@ data/generated/*
 !data/**/.gitkeep
 results/**
 !results/**/.gitkeep
+reports/figures/
 *.pt
 *.npz
 *.parquet

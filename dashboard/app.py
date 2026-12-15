@@ -40,19 +40,25 @@ if st.button("Generate data and run"):
             ti = len(z["time_s"]) // 2
             X, Y = np.meshgrid(z["x_m"], z["y_m"])
             coords = np.c_[X.ravel(), Y.ravel(), np.full(X.size, z["time_s"][ti])]
+            conditioned = int(ck["model"].get("input_dim", 3)) == 4
+            if conditioned:
+                multiplier = float(z["source_multiplier"][idx]) if "source_multiplier" in z else 1.0
+                coords = np.column_stack((coords, np.full(len(coords), 2 * (multiplier - 1))))
             p = ck["config"]["physics"]
             c = torch.tensor(coords, dtype=torch.float32)
             lo = c.new_tensor([0., 0., 0.])
             hi = c.new_tensor([p["lx_m"], p["ly_m"], p["duration_s"]])
-            c = 2 * (c - lo) / (hi - lo) - 1
+            norm = 2 * (c[:, :3] - lo) / (hi - lo) - 1
+            if conditioned:
+                norm = torch.cat((norm, c[:, 3:4]), dim=1)
             with torch.no_grad():
-                pred = (ck["ambient_k"] + ck["output_scale"] * model(c)).numpy().reshape(Y.shape)
+                pred = (ck["ambient_k"] + ck["output_scale"] * model(norm)).numpy().reshape(Y.shape)
             ref = z["temperature_k"][idx, ti]
             st.subheader("Held-out field comparison")
-            m = regression_metrics(pred, ref)
+            m = regression_metrics(pred, ref, offset=ck["ambient_k"])
             c1, c2, c3 = st.columns(3)
             c1.metric("RMSE (K)", f"{m['rmse_k']:.5g}")
-            c2.metric("Relative L2", f"{m['relative_l2']:.5g}")
+            c2.metric("Relative L2 rise", f"{m['relative_l2_rise']:.5g}")
             c3.metric("Hotspot error (K)", f"{m['hotspot_abs_k']:.5g}")
             fig = go.Figure()
             fig.add_trace(go.Heatmap(x=z["x_m"], y=z["y_m"], z=pred, colorbar={"title": "K"}, name="Prediction"))

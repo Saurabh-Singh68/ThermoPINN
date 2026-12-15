@@ -1,4 +1,4 @@
-"""Small-batch coordinate PINN training with data, PDE, IC, Robin BC, and optional L-BFGS."""
+"""Small-batch coordinate PINN training for homogeneous transient conduction."""
 import json
 import time
 from pathlib import Path
@@ -14,10 +14,10 @@ from thermopinn.utils.runtime import select_device, seed_everything, peak_cuda_m
 
 
 def _boundary_points(n, hi, device):
+    """Uniform points on the four faces with outward unit normals."""
     u = torch.rand((n, 3), device=device)
     edge = torch.randint(0, 4, (n,), device=device)
     normals = torch.zeros((n, 2), device=device)
-    # Edge order: x=0, x=Lx, y=0, y=Ly. All normals point outwards.
     u[:, 0] *= hi[0]
     u[:, 1] *= hi[1]
     normals[edge == 0, 0] = -1
@@ -33,6 +33,12 @@ def _boundary_points(n, hi, device):
 
 
 def train(config, data_path, out_dir, physics_informed=True):
+    """Train a data-only model or PINN and persist weights, history, and metadata.
+
+    Optional ``model.conditioning: source_multiplier`` appends a dimensionless
+    source-condition coordinate, enabling held-out heat-source experiments.
+    ``inverse.parameter`` may estimate one positive base conductivity or source.
+    """
     seed = int(config.get("seed", 7))
     seed_everything(seed)
     dev = select_device(config.get("device", "auto"))
@@ -40,23 +46,46 @@ def train(config, data_path, out_dir, physics_informed=True):
         xx, yy, tt = z["x_m"], z["y_m"], z["time_s"]
         obs, xy, ti = z["sensor_observations_k"], z["sensor_xy_m"], z["observation_time_indices"]
         split = z["condition_split"].astype(str)
+        multipliers = z["source_multiplier"].astype(float) if "source_multiplier" in z else np.ones(len(split))
+        reference_fields = z["temperature_k"]
     ids = np.where(split == "train")[0]
+    validation_ids = np.where(split == "validation")[0]
     if not len(ids):
         raise ValueError("dataset has no training trajectories")
     p, tr, mc = config["physics"], config["training"], config.get("model", {})
-    model = CoordinateMLP(mc.get("width", 48), mc.get("depth", 3)).to(dev)
+    conditioned = mc.get("conditioning") == "source_multiplier"
+    if mc.get("conditioning") not in (None, "source_multiplier"):
+        raise ValueError("model.conditioning must be null or source_multiplier")
+    if not conditioned and not np.allclose(multipliers, multipliers[0]):
+        raise ValueError("varying source conditions require model.conditioning: source_multiplier")
+    if conditioned and (np.any(multipliers < 0.5) or np.any(multipliers > 1.5)):
+        raise ValueError("conditioned source multipliers must be within [0.5, 1.5]")
+    model = CoordinateMLP(mc.get("width", 48), mc.get("depth", 3), 4 if conditioned else 3).to(dev)
     if dev.type == "cuda":
         torch.cuda.reset_peak_memory_stats(dev)
     ambient = float(p["ambient_k"])
-    scale = max(float(p["source_w_m3"]) * p["lx_m"] ** 2 / p["k_w_m_k"], 1.0)
+    inverse_cfg = config.get("inverse", {})
+    estimate_name = inverse_cfg.get("parameter")
+    q = float(p["source_w_m3"])
+    k = float(p["k_w_m_k"])
+    q_reference = float(inverse_cfg.get("initial_guess", q)) if estimate_name == "source_w_m3" else q
+    k_reference = float(inverse_cfg.get("initial_guess", k)) if estimate_name == "k_w_m_k" else k
+    scale = max(q_reference * p["lx_m"] ** 2 / k_reference, 1.0)
     lo = torch.tensor([0., 0., 0.], device=dev)
     hi = torch.tensor([p["lx_m"], p["ly_m"], p["duration_s"]], device=dev)
+    train_multipliers = torch.tensor(multipliers[ids], dtype=torch.float32, device=dev)
 
-    def norm(c):
-        return 2 * (c - lo) / (hi - lo) - 1
+    def append_condition(points, values):
+        if not conditioned:
+            return points
+        return torch.cat((points, (2.0 * (values.reshape(-1, 1) - 1.0))), dim=1)
+
+    def normalized(c):
+        xyz = 2 * (c[:, :3] - lo) / (hi - lo) - 1
+        return torch.cat((xyz, c[:, 3:]), dim=1) if conditioned else xyz
 
     def pred(c):
-        return ambient + scale * model(norm(c))
+        return ambient + scale * model(normalized(c))
 
     coords, values = [], []
     for ci in ids:
@@ -64,18 +93,17 @@ def train(config, data_path, out_dir, physics_informed=True):
             for si, (sx, sy) in enumerate(xy):
                 coords.append([sx, sy, tt[tidx]])
                 values.append(obs[ci, j, si])
-    X = torch.tensor(coords, dtype=torch.float32, device=dev)
+    X0 = torch.tensor(coords, dtype=torch.float32, device=dev)
+    X = append_condition(X0, torch.tensor([multipliers[i] for i in ids for _ in range(len(ti) * len(xy))],
+                                          dtype=torch.float32, device=dev))
     Y = torch.tensor(values, dtype=torch.float32, device=dev).reshape(-1, 1)
     history, start = [], time.perf_counter()
     rho_cp = float(p["rho_kg_m3"]) * float(p["cp_j_kg_k"])
-    k, q = float(p["k_w_m_k"]), float(p["source_w_m3"])
-    inverse_cfg = config.get("inverse", {})
-    estimate_name = inverse_cfg.get("parameter")
     log_parameter = None
     if estimate_name is not None:
         if estimate_name not in ("k_w_m_k", "source_w_m3"):
             raise ValueError("inverse.parameter must be k_w_m_k or source_w_m3")
-        initial = k if estimate_name == "k_w_m_k" else q
+        initial = float(inverse_cfg.get("initial_guess", k if estimate_name == "k_w_m_k" else q))
         if initial <= 0:
             raise ValueError("log-parameter estimation requires a positive initial value")
         log_parameter = torch.nn.Parameter(torch.tensor(np.log(initial), dtype=torch.float32, device=dev))
@@ -86,9 +114,50 @@ def train(config, data_path, out_dir, physics_informed=True):
         value = torch.exp(log_parameter)
         return (value, q) if estimate_name == "k_w_m_k" else (k, value)
 
+    def sample_domain(n, t0=False):
+        points = torch.rand((n, 3), device=dev) * (hi - lo)
+        if t0:
+            points[:, 2] = 0
+        if conditioned:
+            idx = torch.randint(len(train_multipliers), (n,), device=dev)
+            mult = train_multipliers[idx]
+            return append_condition(points, mult), mult
+        return points, torch.ones(n, device=dev)
+
+    def source_for(mult, qvalue):
+        return torch.as_tensor(qvalue, dtype=torch.float32, device=dev) * mult.reshape(-1, 1)
+
+    def evaluate_validation():
+        if not len(validation_ids):
+            return {}
+        # Flatten in (t,y,x) order to match the stored solver array.
+        tg, yg, xg = np.meshgrid(tt, yy, xx, indexing="ij")
+        base_coords = np.column_stack((xg.ravel(), yg.ravel(), tg.ravel()))
+        records = []
+        with torch.inference_mode():
+            for ci in validation_ids:
+                mult = float(multipliers[ci])
+                coords_np = base_coords
+                if conditioned:
+                    coords_np = np.column_stack((base_coords, np.full(len(base_coords), 2 * (mult - 1))))
+                predictions = []
+                for start_idx in range(0, len(coords_np), 2048):
+                    c = torch.tensor(coords_np[start_idx:start_idx + 2048], dtype=torch.float32, device=dev)
+                    predictions.append(pred(c).cpu().numpy().ravel())
+                pred_field = np.concatenate(predictions).reshape(len(tt), len(yy), len(xx))
+                error = pred_field - reference_fields[ci]
+                records.append((float(np.linalg.norm(error.ravel()) / max(np.linalg.norm(reference_fields[ci].ravel()), 1e-12)),
+                                float(np.linalg.norm(error.ravel()) / max(np.linalg.norm((reference_fields[ci] - ambient).ravel()), 1e-12)),
+                                float(np.sqrt(np.mean(error ** 2))),
+                                float(abs(np.max(pred_field) - np.max(reference_fields[ci])))))
+        return {"val_relative_l2": float(np.mean([r[0] for r in records])),
+                "val_relative_l2_rise": float(np.mean([r[1] for r in records])),
+                "val_rmse_k": float(np.mean([r[2] for r in records])),
+                "val_hotspot_abs_k": float(np.mean([r[3] for r in records]))}
+
     params = list(model.parameters()) + ([log_parameter] if log_parameter is not None else [])
     opt = torch.optim.Adam(params, lr=float(tr.get("learning_rate", 1e-3)))
-    qscale = max(abs(q), k * scale / min(p["lx_m"], p["ly_m"]) ** 2, 1.0)
+    qscale = max(abs(q_reference), k_reference * scale / min(p["lx_m"], p["ly_m"]) ** 2, 1.0)
     epochs, batch = int(tr.get("epochs", 200)), int(tr.get("data_batch", 512))
     nc = int(tr.get("collocation_batch", 256))
     base_weights = {"data": 1.0, "pde": 1.0, "boundary": 1.0, "initial": 1.0}
@@ -103,27 +172,32 @@ def train(config, data_path, out_dir, physics_informed=True):
             lp = lb = li = torch.zeros((), device=dev)
             k_use, q_use = coefficients()
             if physics_informed:
-                candidates = torch.rand((max(nc * 4, nc), 3), device=dev) * (hi - lo) + lo
+                candidates, candidate_mult = sample_domain(max(nc * 4, nc))
+                candidate_source = source_for(candidate_mult, q_use)
                 if tr.get("adaptive_sampling", False):
                     C = residual_resample(model=pred, candidates=candidates, count=nc,
-                                          rho_cp=rho_cp, k=k, source=q)
+                                          rho_cp=rho_cp, k=k_use, source=candidate_source)
+                    multiplier_for_c = (C[:, 3:4] / 2 + 1) if conditioned else torch.ones((nc, 1), device=dev)
+                    candidate_source = source_for(multiplier_for_c, q_use)
                 else:
-                    C = candidates[:nc]
-                lp = (heat_residual(pred, C, rho_cp, k_use, q_use) / qscale).square().mean()
-                B, normals = _boundary_points(nc, hi, dev)
+                    C, candidate_source = candidates[:nc], candidate_source[:nc]
+                lp = (heat_residual(pred, C, rho_cp, k_use, candidate_source) / qscale).square().mean()
+                B0, normals = _boundary_points(nc, hi, dev)
+                if conditioned:
+                    boundary_mult = train_multipliers[torch.randint(len(train_multipliers), (nc,), device=dev)]
+                    B = append_condition(B0, boundary_mult)
+                else:
+                    B = B0
                 bc_scale = max(float(p["h_w_m2_k"]) * scale, 1.0)
-                lb = (robin_residual(pred, B, normals, float(p["h_w_m2_k"]), k_use, ambient) /
-                      bc_scale).square().mean()
-                I = torch.rand((nc, 3), device=dev) * (hi - lo)
-                I[:, 2] = 0
+                lb = (robin_residual(pred, B, normals, float(p["h_w_m2_k"]), k_use, ambient) / bc_scale).square().mean()
+                I, _ = sample_domain(nc, t0=True)
                 li = ((pred(I) - float(p["initial_k"])) / scale).square().mean()
             loss_values = {"data": ld}
             if physics_informed:
                 loss_values.update({"pde": lp, "boundary": lb, "initial": li})
             if tr.get("adaptive_loss_weighting", False):
                 effective_weights, ema_losses = adaptive_loss_weights(
-                    {name: float(value.detach()) for name, value in loss_values.items()},
-                    ema_losses, base_weights)
+                    {name: float(value.detach()) for name, value in loss_values.items()}, ema_losses, base_weights)
             else:
                 effective_weights = {name: base_weights[name] for name in loss_values}
             loss = sum(float(effective_weights[name]) * value for name, value in loss_values.items())
@@ -137,33 +211,37 @@ def train(config, data_path, out_dir, physics_informed=True):
         row.update({f"{key}_loss": float(np.mean(vals)) for key, vals in components.items()})
         for name, value in effective_weights.items():
             row[f"weight_{name}"] = float(value)
+        val_interval = max(int(tr.get("validation_interval", 10)), 1)
+        if (ep + 1) % val_interval == 0 or ep + 1 == epochs:
+            row.update(evaluate_validation())
         if log_parameter is not None:
             row[f"estimated_{estimate_name}"] = float(torch.exp(log_parameter.detach()).cpu())
         history.append(row)
 
     steps = int(tr.get("lbfgs_steps", 0))
     if physics_informed and steps:
-        C = torch.rand((nc, 3), device=dev) * (hi - lo) + lo
-        B, normals = _boundary_points(nc, hi, dev)
-        I = torch.rand((nc, 3), device=dev) * (hi - lo)
-        I[:, 2] = 0
+        C, cmult = sample_domain(nc)
+        B0, normals = _boundary_points(nc, hi, dev)
+        if conditioned:
+            bc_mult = train_multipliers[torch.randint(len(train_multipliers), (nc,), device=dev)]
+            B = append_condition(B0, bc_mult)
+        else:
+            B = B0
+        I, _ = sample_domain(nc, t0=True)
         opt2 = torch.optim.LBFGS(params, max_iter=steps, line_search_fn="strong_wolfe")
 
         def closure():
             opt2.zero_grad()
             k_use, q_use = coefficients()
             ld = ((pred(X) - Y) / scale).square().mean()
-            lp = (heat_residual(pred, C, rho_cp, k_use, q_use) / qscale).square().mean()
+            lp = (heat_residual(pred, C, rho_cp, k_use, source_for(cmult, q_use)) / qscale).square().mean()
             lb = (robin_residual(pred, B, normals, float(p["h_w_m2_k"]), k_use, ambient) /
                   max(float(p["h_w_m2_k"]) * scale, 1.0)).square().mean()
             li = ((pred(I) - float(p["initial_k"])) / scale).square().mean()
-            loss = (float(base_weights.get("data", 1.0)) * ld
-                    + float(base_weights.get("pde", 1.0)) * lp
-                    + float(base_weights.get("boundary", 1.0)) * lb
-                    + float(base_weights.get("initial", 1.0)) * li)
+            loss = (float(base_weights.get("data", 1.0)) * ld + float(base_weights.get("pde", 1.0)) * lp
+                    + float(base_weights.get("boundary", 1.0)) * lb + float(base_weights.get("initial", 1.0)) * li)
             loss.backward()
             return loss
-
         opt2.step(closure)
 
     duration = time.perf_counter() - start
@@ -174,15 +252,14 @@ def train(config, data_path, out_dir, physics_informed=True):
     if log_parameter is not None:
         estimates[estimate_name] = float(torch.exp(log_parameter.detach()).cpu())
     torch.save({"state_dict": model.cpu().state_dict(),
-                "model": {"width": mc.get("width", 48), "depth": mc.get("depth", 3)},
+                "model": {"width": mc.get("width", 48), "depth": mc.get("depth", 3), "input_dim": 4 if conditioned else 3},
                 "config": config, "ambient_k": ambient, "output_scale": scale,
-                "estimated_parameters": estimates},
-               out / "model.pt")
+                "estimated_parameters": estimates}, out / "model.pt")
     (out / "history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
     (out / "metadata.json").write_text(json.dumps(
         {"seed": seed, "device": str(dev), "train_seconds": duration,
          "physics_informed": physics_informed, "epochs": epochs,
-         "peak_cuda_memory_mb": peak_memory,
+         "peak_cuda_memory_mb": peak_memory, "parameter_count": sum(x.numel() for x in model.parameters()),
          "estimated_parameters": estimates}, indent=2), encoding="utf-8")
     return model, history
 
@@ -192,4 +269,3 @@ def load_model(path, device="cpu"):
     model = CoordinateMLP(**ck["model"])
     model.load_state_dict(ck["state_dict"])
     return model.to(device).eval(), ck
-

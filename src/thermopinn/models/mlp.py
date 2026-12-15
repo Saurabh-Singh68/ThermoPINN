@@ -2,11 +2,12 @@ import torch
 from torch import nn
 
 class CoordinateMLP(nn.Module):
-    """Small tanh coordinate network with Xavier initialization."""
-    def __init__(self,width=48,depth=3):
+    """Small tanh MLP for (x,y,t), optionally conditioned on source multiplier."""
+    def __init__(self,width=48,depth=3,input_dim=3):
         super().__init__()
-        if width<2 or depth<1: raise ValueError("width >= 2 and depth >= 1 required")
-        layers=[]; n=3
+        if width<2 or depth<1 or input_dim not in (3, 4):
+            raise ValueError("width >= 2, depth >= 1, and input_dim in {3,4} required")
+        layers=[]; n=input_dim
         for _ in range(depth):
             layer=nn.Linear(n,width); nn.init.xavier_uniform_(layer.weight); nn.init.zeros_(layer.bias)
             layers.extend([layer,nn.Tanh()]); n=width

@@ -1,5 +1,8 @@
 seeds: [7, 21, 42, 84, 123]
 sensor_counts: [4, 8, 12, 20]
 noise_std_k: [0.0, 0.1, 0.5, 1.0]
-methods: [data_only, pinn_adam, pinn_adam_lbfgs, residual_adaptive]
+methods: [data_only, pinn_adam, pinn_adam_lbfgs, residual_adaptive, adaptive_loss, inverse_source, inverse_k]
+lbfgs_steps: 50
+inverse_lbfgs_steps: 100
+inverse_initial_fraction: 0.7
 metrics: [relative_l2, rmse_k, max_abs_k, hotspot_abs_k, train_seconds, peak_memory_mb]

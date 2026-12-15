@@ -1,5 +1,7 @@
+import numpy as np
 from thermopinn.data import generate_dataset
-from thermopinn.training import train
+from thermopinn.training import load_model, train
+import torch
 
 def _config():
     return {
@@ -27,8 +29,25 @@ def test_tiny_cpu_training_writes_checkpoint(tmp_path):
 def test_inverse_source_parameter_remains_positive(tmp_path):
     config = _config()
     data = generate_dataset(config, tmp_path / "tiny.npz")
-    config["inverse"] = {"parameter": "source_w_m3"}
+    config["inverse"] = {"parameter": "source_w_m3", "initial_guess": 70.0}
     _, history = train(config, data, tmp_path / "inverse", physics_informed=True)
+    assert abs(history[0]["estimated_source_w_m3"] - 70.0) < 2.0
     assert history[-1]["estimated_source_w_m3"] > 0
     assert (tmp_path / "inverse" / "model.pt").exists()
+
+def test_source_conditioning_trains_four_input_model_and_saves_multipliers(tmp_path):
+    config = _config()
+    config["data"]["source_multipliers"] = [0.8, 1.2, 0.9, 1.4]
+    config["model"]["conditioning"] = "source_multiplier"
+    config["training"]["adaptive_sampling"] = True
+    config["training"]["lbfgs_steps"] = 1
+    data = generate_dataset(config, tmp_path / "conditioned.npz")
+    with np.load(data, allow_pickle=False) as z:
+        assert z["source_multiplier"].tolist() == [0.8, 1.2, 0.9, 1.4]
+        assert z["condition_split"].astype(str).tolist() == ["train", "train", "validation", "test"]
+    _, history = train(config, data, tmp_path / "conditioned", physics_informed=True)
+    model, checkpoint = load_model(tmp_path / "conditioned" / "model.pt")
+    assert checkpoint["model"]["input_dim"] == 4
+    assert model(torch.zeros((3, 4))).shape == (3, 1)
+    assert "val_relative_l2" in history[-1]
 
