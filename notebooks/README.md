@@ -1,0 +1,1 @@
+Use notebooks for explanation and plots while calling package APIs. Keep solver/training canonical implementations in src.

@@ -1,0 +1,12 @@
+flowchart TD
+    A[Problem config and seed] --> B[Finite-volume reference solver]
+    B --> C[Synthetic trajectories and sparse observations]
+    C --> D[Trajectory-level train validation test split]
+    D --> E[Data-only network baseline]
+    D --> F[PINN: data PDE IC Robin BC]
+    F --> G[Adam and Adam plus L-BFGS]
+    F --> H[Residual adaptive sampling]
+    E --> I[Metrics, runtime, memory, loss history]
+    G --> I
+    H --> I
+    I --> J[FastAPI and Streamlit research prototype]

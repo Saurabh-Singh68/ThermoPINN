@@ -1,0 +1,8 @@
+[
+  "tests/test_data.py::test_dataset_split_is_trajectory_level",
+  "tests/test_model.py::test_metrics_identity",
+  "tests/test_model.py::test_network_autodiff",
+  "tests/test_solver.py::test_equilibrium_is_preserved",
+  "tests/test_solver.py::test_heat_source_increases_mean_temperature",
+  "tests/test_training.py::test_tiny_cpu_training_writes_checkpoint"
+]
