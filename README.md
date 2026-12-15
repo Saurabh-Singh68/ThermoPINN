@@ -26,7 +26,7 @@ For the NVIDIA RTX laptop, choose the current Windows/Pip/Python/CUDA combinatio
 
 ## Google Colab
 
-Create a notebook with a GPU runtime if available, then:
+This repository is private. Authenticate to GitHub through your approved Colab credential workflow before cloning; do not put a personal access token in notebook source. If you do not want to configure Colab credentials, transfer the project from the Desktop folder through Drive. Then create a notebook with a GPU runtime if available:
 
     !git clone https://github.com/Saurabh-Singh68/ThermoPINN.git
     %cd ThermoPINN
@@ -66,5 +66,7 @@ Datasets and checkpoints are ignored by Git. Each run writes loss components, ef
 - Wang, Teng & Perdikaris (2021), https://doi.org/10.1137/20M1318043
 - Wu et al. (2023), https://doi.org/10.1016/j.cma.2022.115671
 - Rathore et al. (2024), https://proceedings.mlr.press/v235/rathore24a.html
+
+
 
 
