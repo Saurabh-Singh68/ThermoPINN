@@ -7,6 +7,7 @@ import numpy as np
 import torch
 
 from thermopinn.models import CoordinateMLP
+from thermopinn.models.mlp import build_model
 from thermopinn.losses import adaptive_loss_weights
 from thermopinn.physics.residual import heat_residual, robin_residual
 from thermopinn.sampling import residual_resample
@@ -39,6 +40,15 @@ def train(config, data_path, out_dir, physics_informed=True):
     source-condition coordinate, enabling held-out heat-source experiments.
     ``inverse.parameter`` may estimate one positive base conductivity or source.
     """
+    architecture = config.get("model", {}).get("architecture", "coordinate")
+    if architecture == "robin_spectral":
+        if not physics_informed:
+            raise ValueError("robin_spectral is physics-only; use coordinate for data-only")
+        return train_spectral(config, data_path, out_dir)
+    if architecture != "coordinate":
+        raise ValueError(f"unknown architecture: {architecture}")
+    if data_path is None:
+        raise ValueError("coordinate training requires a dataset")
     seed = int(config.get("seed", 7))
     seed_everything(seed)
     dev = select_device(config.get("device", "auto"))
@@ -266,6 +276,123 @@ def train(config, data_path, out_dir, physics_informed=True):
 
 def load_model(path, device="cpu"):
     ck = torch.load(path, map_location=device, weights_only=False)
-    model = CoordinateMLP(**ck["model"])
+    model = build_model(ck["model"])
     model.load_state_dict(ck["state_dict"])
     return model.to(device).eval(), ck
+
+
+def train_spectral(config, data_path, out_dir):
+    """Train a shared modal response with a dimensionless ODE residual.
+
+    The kernel uses physics only. Optional single-parameter inversion uses
+    training sensor observations after kernel training.
+    """
+    seed = int(config.get("seed", 7))
+    seed_everything(seed)
+    p = config["physics"]
+    mc, tr = config.get("model", {}), config.get("training", {})
+    conditioned = mc.get("conditioning") == "source_multiplier"
+    if mc.get("conditioning") not in (None, "source_multiplier"):
+        raise ValueError("unsupported spectral conditioning")
+    if data_path is None and config.get("inverse", {}).get("parameter") is not None:
+        raise ValueError("spectral inverse estimation requires a dataset")
+    if data_path is not None:
+        with np.load(data_path, allow_pickle=False) as z:
+            multipliers = z["source_multiplier"] if "source_multiplier" in z else np.ones(1)
+            if not conditioned and not np.allclose(multipliers, 1.0):
+                raise ValueError("varying sources require source_multiplier conditioning")
+            if "ground_truth_json" in z and json.loads(str(z["ground_truth_json"])) != p:
+                raise ValueError("dataset physics does not match configuration")
+    scale = max(float(p["source_w_m3"]) * p["lx_m"]**2 / p["k_w_m_k"], 1.0)
+    if config.get("inverse", {}).get("parameter") is not None:
+        scale = 1.0  # Avoid using the unknown parameter for output scaling.
+    spec = {"architecture": "robin_spectral", "physics": p, "output_scale": scale,
+            "modes": int(mc.get("modes", 12)), "degree": int(mc.get("kernel_degree", 48)),
+            "input_dim": 4 if conditioned else 3}
+    # Small float64 scalar problem runs efficiently on CPU.
+    previous_threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    start = time.perf_counter()
+    try:
+        model = build_model(spec).cpu()
+        kernel = model.kernel
+        s = torch.linspace(0, 1, 1025, dtype=torch.float64).reshape(-1, 1)
+        kernel.fit(s)
+        final_loss = float(kernel.residual(s).square().mean().detach())
+        history = [{"stage": "least_squares", "loss": final_loss,
+                    "modal_residual_loss": final_loss}]
+        estimates = {}
+        inverse = config.get("inverse", {})
+        parameter = inverse.get("parameter")
+        if parameter is not None:
+            estimates = _fit_spectral_parameter(model, spec, data_path, inverse, conditioned)
+            spec["physics"] = {**p, **estimates}
+            fitted = build_model(spec)
+            fitted.kernel.load_state_dict(model.kernel.state_dict())
+            model = fitted
+        elapsed = time.perf_counter() - start
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        torch.save({"state_dict": model.state_dict(), "model": spec, "config": config,
+                    "ambient_k": float(p["ambient_k"]), "output_scale": scale,
+                    "estimated_parameters": estimates}, out / "model.pt")
+        (out / "history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
+        (out / "metadata.json").write_text(json.dumps({
+            "seed": seed, "device": "cpu", "train_seconds": elapsed,
+            "architecture": "robin_spectral", "physics_informed": True,
+            "parameter_count": sum(v.numel() for v in model.parameters()),
+            "solver": "float64 Chebyshev least squares", "collocation_points": 1025,
+            "modal_residual_loss": final_loss, "training_data": "physics only",
+            "peak_cuda_memory_mb": None, "estimated_parameters": estimates
+        }, indent=2), encoding="utf-8")
+        return model, history
+    finally:
+        torch.set_num_threads(previous_threads)
+
+
+def _fit_spectral_parameter(model, spec, data_path, inverse, conditioned):
+    """Fit one parameter using training observations only, in Kelvin."""
+    from scipy.optimize import minimize_scalar
+
+    parameter = inverse["parameter"]
+    if parameter not in ("source_w_m3", "k_w_m_k"):
+        raise ValueError("inverse parameter must be source_w_m3 or k_w_m_k")
+    p = spec["physics"]
+    with np.load(data_path, allow_pickle=False) as z:
+        ids = np.flatnonzero(z["condition_split"].astype(str) == "train")
+        if not len(ids):
+            raise ValueError("inverse fit requires training trajectories")
+        xy, times = z["sensor_xy_m"], z["time_s"][z["observation_time_indices"]]
+        multipliers = z["source_multiplier"][ids] if "source_multiplier" in z else np.ones(len(ids))
+        obs = z["sensor_observations_k"][ids].reshape(-1)
+    coords = np.array([[x, y, t] for _ in ids for t in times for x, y in xy])
+    norm = 2 * coords / np.array([p["lx_m"], p["ly_m"], p["duration_s"]]) - 1
+    if conditioned:
+        cond = np.repeat(2 * (multipliers - 1), len(times) * len(xy))
+        norm = np.column_stack((norm, cond))
+    inputs = torch.tensor(norm, dtype=torch.float64)
+    target = torch.tensor(obs - p["ambient_k"], dtype=torch.float64)
+    def response(physics):
+        candidate = build_model({**spec, "physics": physics, "output_scale": 1.0})
+        candidate.kernel.load_state_dict(model.kernel.state_dict())
+        with torch.no_grad():
+            return candidate(inputs).reshape(-1)
+    if parameter == "source_w_m3":
+        unit = response({**p, "source_w_m3": 1.0})
+        denominator = float(unit @ unit)
+        if denominator < 1e-30:
+            raise ValueError("source is unidentifiable from these observations")
+        estimate = max(float(unit @ target) / denominator, 0.0)
+    else:
+        bounds = inverse.get("bounds")
+        if not bounds or len(bounds) != 2 or not 0 < bounds[0] < bounds[1]:
+            raise ValueError("conductivity fitting requires positive inverse.bounds [low, high]")
+        def objective(k):
+            error = response({**p, "k_w_m_k": float(k)}) - target
+            return float(error.square().mean())
+        result = minimize_scalar(objective, bounds=tuple(bounds), method="bounded",
+                                 options={"xatol": 1e-8})
+        if not result.success:
+            raise RuntimeError("conductivity fit failed")
+        estimate = float(result.x)
+    return {parameter: estimate}

@@ -51,3 +51,18 @@ def test_source_conditioning_trains_four_input_model_and_saves_multipliers(tmp_p
     assert model(torch.zeros((3, 4))).shape == (3, 1)
     assert "val_relative_l2" in history[-1]
 
+
+def test_spectral_checkpoint_and_inverse_source(tmp_path):
+    config = _config()
+    config["model"].update(architecture="robin_spectral", modes=4, kernel_degree=8)
+    config["training"].update(epochs=2, spectral_lbfgs_steps=0)
+    data = generate_dataset(config, tmp_path / "spectral.npz")
+    _, history = train(config, data, tmp_path / "spectral")
+    model, ck = load_model(tmp_path / "spectral" / "model.pt")
+    assert ck["model"]["architecture"] == "robin_spectral"
+    assert history[-1]["modal_residual_loss"] >= 0
+    config["inverse"] = {"parameter": "source_w_m3"}
+    _, _ = train(config, data, tmp_path / "inverse_spectral")
+    _, inverse = load_model(tmp_path / "inverse_spectral" / "model.pt")
+    assert inverse["estimated_parameters"]["source_w_m3"] > 0
+    assert inverse["model"]["physics"]["source_w_m3"] == inverse["estimated_parameters"]["source_w_m3"]

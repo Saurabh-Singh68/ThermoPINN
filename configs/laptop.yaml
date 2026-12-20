@@ -23,6 +23,9 @@ data:
   test_conditions: 1
   source_multipliers: [0.8, 1.0, 1.2, 0.9, 1.35]
 model:
+  architecture: robin_spectral
+  modes: 24
+  kernel_degree: 48
   width: 32
   depth: 2
   conditioning: source_multiplier
@@ -35,3 +38,4 @@ training:
   validation_interval: 10
   loss_weights: {data: 1.0, pde: 1.0}
   adaptive_loss_weighting: false
+

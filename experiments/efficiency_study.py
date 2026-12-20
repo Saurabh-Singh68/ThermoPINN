@@ -159,6 +159,7 @@ def run_study(base_config: dict, out_dir: Path, seeds: list[int],
                     config = json.loads(json.dumps(base_config))
                     config["seed"] = int(seed)
                     config["device"] = device
+                    config["model"]["architecture"] = "coordinate"
                     config["model"]["width"] = width
                     config["model"]["depth"] = depth
                     config["training"]["epochs"] = int(epochs)

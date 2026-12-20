@@ -114,6 +114,8 @@ def run_matrix(base_config, plan, out_dir, seeds=None, methods=None, limit=None,
                     run_name = f"seed_{seed}_sensors_{sensor_count}_noise_{noise:g}_{method}"
                     run_dir = out_dir / "runs" / run_name
                     run_cfg = copy.deepcopy(cfg)
+                    # Existing methods compare coordinate PINNs and data-only networks.
+                    run_cfg["model"]["architecture"] = "coordinate"
                     training_cfg = run_cfg["training"]
                     if method == "data_only":
                         run_cfg.pop("inverse", None)

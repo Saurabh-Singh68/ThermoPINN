@@ -20,9 +20,10 @@ def main():
     g.add_argument("--output", required=True)
     t = sub.add_parser("train")
     t.add_argument("--config", required=True)
-    t.add_argument("--data", required=True)
+    t.add_argument("--data", help="dataset required for coordinate or inverse training")
     t.add_argument("--output", required=True)
     t.add_argument("--data-only", action="store_true")
+    t.add_argument("--architecture", choices=["coordinate", "robin_spectral"])
     e = sub.add_parser("evaluate")
     e.add_argument("--data", required=True)
     e.add_argument("--checkpoint", required=True)
@@ -33,8 +34,10 @@ def main():
         print("Wrote synthetic data:", generate_dataset(load_config(args.config), args.output))
         return
     if args.cmd == "train":
-        train(load_config(args.config), args.data, args.output,
-              physics_informed=not args.data_only)
+        cfg = load_config(args.config)
+        if args.architecture or args.data_only:
+            cfg.setdefault("model", {})["architecture"] = args.architecture or "coordinate"
+        train(cfg, args.data, args.output, physics_informed=not args.data_only)
         print("Saved run:", args.output)
         return
 

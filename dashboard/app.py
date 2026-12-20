@@ -12,6 +12,7 @@ from thermopinn.training import load_model, train
 st.set_page_config(page_title="ThermoPINN research prototype", layout="wide")
 st.title("ThermoPINN · synthetic thermal field")
 st.warning("Research prototype using synthetic conduction data. Not validated for battery engineering or safety.")
+st.info("The laptop spectral model uses known physics only; sensor/noise settings do not change its forward prediction. Select the coordinate architecture in the YAML for sensor-trained PINNs.")
 config_name = st.selectbox("Configuration", ["configs/laptop.yaml", "configs/colab.yaml"])
 sensor_count = st.slider("Sparse sensor count", min_value=4, max_value=20, value=8)
 noise_std = st.select_slider("Observation noise standard deviation (K)", options=[0.0, 0.1, 0.5, 1.0], value=0.0)

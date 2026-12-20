@@ -1,5 +1,107 @@
 # ThermoPINN
 
+## Compact Robin spectral PINN
+
+The laptop configuration now defaults to a physics-informed spectral model for
+the existing synthetic rectangle. The coordinate MLP remains available as
+`--architecture coordinate` and is used by the original experiment suites.
+The spectral model assumes constant isotropic properties, uniform constant
+heating, identical convection on all four sides, and initial temperature equal
+to ambient. It does not model arbitrary heat sources or real battery chemistry.
+
+### Method
+
+Write `u = T - T_ambient`. Expand u in separable, even Robin eigenfunctions
+on each axis. For a dimensionless axis coordinate r in [0,1], use
+`e_n(r) = cos(mu_n (r-1/2))/N_n`, with
+`mu_n sin(mu_n/2) = Bi cos(mu_n/2)` and `Bi = h L/k`.
+These functions satisfy the homogeneous convective boundary condition.
+The uniform source excites only the even modes. Each modal coefficient obeys
+`c' + rate c = source_coefficient`, with c(0)=0 and
+`rate = alpha (mu_x^2/Lx^2 + mu_y^2/Ly^2)`.
+
+The shared response is represented as `c = source_coefficient * t * g(z)`,
+where `z = rate*t`. Its physics residual is
+`g + z*g' + z*g - 1`. Set `s=z/(1+z)`, `v=1/(1+z)`, and
+`g=v+s*v^2*f(s)`. The trainable f is a Chebyshev feature layer with a
+linear readout. The scaled residual is
+`(2-4s+3s^2)*f + s*(1-s)^2*f' - 1`.
+A float64 least-squares solve fits its 49 coefficients at 1,025 points.
+Initial and Robin conditions hold for each retained mode. Truncation and
+numerical error remain. Source scaling follows linear superposition.
+
+The forward model uses known physics and needs no training dataset. The inverse
+option fits one parameter using only training sensor observations. Source strength
+is fitted by nonnegative least squares for a single amplitude. Conductivity uses
+bounded scalar minimization and requires `inverse.bounds: [low, high]` with
+positive bounds. All other parameters and source multipliers are assumed known.
+This is a specialized spectral physics-informed approximation. The analytical
+modal response `-expm1(-z)/z` is available for this linear problem and is a
+stronger, simpler baseline if a learned readout is unnecessary.
+
+### Run and verify
+
+From the repository root after installation
+
+    thermopinn train --config configs/laptop.yaml --output results/spectral
+    thermopinn generate --config configs/laptop.yaml --output data/generated/demo.npz
+    thermopinn evaluate --data data/generated/demo.npz --checkpoint results/spectral/model.pt
+    python experiments/compare_spectral.py
+    python experiments/compare_spectral.py --inverse
+    python -m pytest -q
+
+Use `--architecture coordinate` for the original sensor-trained PINN.
+`--data-only` also selects the coordinate baseline. The spectral training
+history records its dimensionless modal residual, which cannot be compared
+directly to the old composite loss. The dashboard's sensor/noise controls do
+not affect a known-parameter spectral forward prediction.
+
+### Visual comparison
+
+![Reference, spectral and coordinate predictions, errors and centre-cell time series](reports/figures/spectral_comparison.png)
+
+The figure shows the held-out 300 s trajectory (source multiplier 1.35,
+seed 7, 8 sensors, zero added noise). The reference and spectral maps share
+a temperature-rise colour scale. The original PINN map has its own scale,
+and the spectral error is shown in microkelvin. The curves overlap because
+the spectral prediction is close to the finite-volume reference.
+
+Across all cells and times in this run, RMSE was 0.52446 K for the coordinate
+PINN and 0.00036218 K for the spectral model. The latter was approximately
+1.04e-7 K against the 96-mode analytical series in the three-seed study.
+The coarse finite-volume solution itself differs from the series by
+approximately 0.00036220 K. This is a synthetic, known-physics example.
+The spectral model uses stronger structural assumptions and no temperature
+labels for forward prediction, so the comparison does not isolate an
+optimizer-only improvement.
+
+Recreate the figure from the repository root
+
+    python experiments/plot_spectral.py
+
+### Recorded comparison
+
+See `reports/spectral_study.csv` and `reports/spectral_inverse.csv` for all
+runs. The forward comparison uses three seeds, held-out source multiplier
+1.35, 15x15 reference cells, and 10 s / 300 s transients. The coordinate PINN
+uses 500 Adam epochs and sensor data. The spectral model uses known PDE
+coefficients and a structural prior, without sensor temperatures. This is a
+comparison of different formulations and information use, not an equal-budget
+optimizer-only ablation. The analytical series uses 96 modes per axis, checked
+against 48; finite-volume error limits comparison with the coarse grid.
+
+The inverse comparison uses 300 s, 12 sensors, nine observation times, three
+seeds, and noise 0 or 0.1 K. Each parameter is fitted separately. These are
+synthetic experiments with known model structure. No real-cell accuracy or
+novel-method claim is made.
+
+### Method references
+
+- Sukumar and Srivastava, exact boundary imposition in physics-informed networks, https://doi.org/10.1016/j.cma.2021.114333
+- Wang, Teng and Perdikaris, gradient pathologies in PINNs, https://arxiv.org/abs/2001.04536
+- Convective slab eigenfunctions, https://uwa-math3022.github.io/slab/
+
+
 Research prototype for reconstructing synthetic transient thermal fields from sparse observations with physics-informed neural networks.
 
 ## Scientific scope
@@ -8,7 +110,7 @@ The starter benchmark is 2D homogeneous conduction in a rectangle with constant 
 
 ## Install on Windows
 
-Python 3.11–3.13 is the recommended setup for the current PyTorch release (the project metadata permits Python 3.10+). Create an environment in PowerShell:
+Python 3.11â€“3.13 is the recommended setup for the current PyTorch release (the project metadata permits Python 3.10+). Create an environment in PowerShell:
 
     cd "C:\Users\Saurabh Singh\Desktop\new project"
     py -3.13 -m venv .venv
@@ -52,7 +154,7 @@ The laptop and Colab configs condition the coordinate network on a dimensionless
 
 ## What is implemented
 
-- Cell-centered finite-volume reference solver with Crank–Nicolson stepping and convective Robin faces.
+- Cell-centered finite-volume reference solver with Crankâ€“Nicolson stepping and convective Robin faces.
 - Deterministic synthetic fields, sensor coordinates, noisy observations, trajectory split labels, and source/material metadata.
 - Tanh coordinate MLP, AD heat residual, observation, PDE, initial, and Robin-boundary losses.
 - Adam optimization, optional L-BFGS refinement, residual-weighted collocation, and bounded EMA loss-magnitude weighting (not gradient-norm balancing).
